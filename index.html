@@ -136,7 +136,7 @@
   //  - "condiviso": piano, spesa, ricette, impostazioni di famiglia (sincronizzati)
   //  - "locale": scheda aperta, filtri, codice famiglia (solo su questo telefono)
   // =====================================================================
-  const SHARED_SETTINGS = ['people', 'piccolo', 'pastedGrande', 'customRecipes', 'flags', 'reparti', 'target'];
+  const SHARED_SETTINGS = ['people', 'piccolo', 'pastedGrande', 'customRecipes', 'flags', 'reparti', 'target', 'cards'];
   const DEFAULT_STATE = () => ({
     people: 4,
     piccolo: { season: 'auto', anchorMonday: null, anchorWeek: null },
@@ -144,6 +144,7 @@
     customRecipes: [],
     flags: {},              // { idRicetta: 'fav' | 'ban' }
     reparti: MC_REPARTI.map(r => r[0]),
+    cards: [],              // carte fedeltà: [{ id, n: nome, code, fmt, col }]
     target: {},             // { proteina: [min, max] } se diverso dal predefinito
     plan: {},               // { dataISO: { cena:{id|custom,locked}, pranzo:{...}, home:{grande,piccolo} } }
     shop: {},               // { lunedìISO: { checked:{key:true} } }  spunte degli ingredienti delle ricette
@@ -647,6 +648,69 @@
   }
 
   // =====================================================================
+  //  Carte fedeltà (codice a barre disegnato con JsBarcode, caricato solo quando serve)
+  // =====================================================================
+  const CARD_COLORS = ['#55744A', '#D4643B', '#2F6FB0', '#C23B4B', '#7A5BB5', '#C99A16', '#3B2F26', '#8C7B6B'];
+  const CARD_FORMATS = { auto: 'Automatico', EAN13: 'EAN-13 (13 cifre)', EAN8: 'EAN-8 (8 cifre)', UPC: 'UPC (12 cifre)', CODE128: 'Code 128', CODE39: 'Code 39', ITF: 'ITF' };
+  const DETECT_FMT = { ean_13: 'EAN13', ean_8: 'EAN8', upc_a: 'UPC', code_128: 'CODE128', code_39: 'CODE39', itf: 'ITF' };
+  const JSBARCODE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js';
+  const cardById = id => (S.cards || []).find(c => c.id === id) || null;
+  function cardFormat(c) {
+    if (c.fmt && c.fmt !== 'auto') return c.fmt;
+    const d = /^\d+$/.test(c.code);
+    if (d && c.code.length === 13) return 'EAN13';
+    if (d && c.code.length === 8) return 'EAN8';
+    if (d && c.code.length === 12) return 'UPC';
+    return 'CODE128';
+  }
+  let barcodeLib = null;
+  function loadBarcode() {
+    if (window.JsBarcode) return Promise.resolve();
+    return barcodeLib ||= new Promise((ok, ko) => {
+      const sc = document.createElement('script'); sc.src = JSBARCODE_URL;
+      sc.onload = ok; sc.onerror = () => { barcodeLib = null; sc.remove(); ko(); };
+      document.head.appendChild(sc);
+    });
+  }
+  function drawBarcode(svg, c) {
+    const opt = { width: 2.4, height: 120, margin: 14, displayValue: false, background: '#ffffff', lineColor: '#000000' };
+    let ok = true;
+    try { JsBarcode(svg, c.code, { ...opt, format: cardFormat(c), valid: v => { ok = v; } }); } catch { ok = false; }
+    if (!ok) JsBarcode(svg, c.code, { ...opt, format: 'CODE128' }); // codice non valido per il formato scelto
+    svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '100%'; svg.style.height = 'auto';
+  }
+  // schermo sempre acceso mentre la carta è aperta
+  let wakeLock = null;
+  const keepAwake = () => navigator.wakeLock?.request('screen').then(l => { wakeLock = l; }).catch(() => {});
+  const releaseAwake = () => { wakeLock?.release().catch(() => {}); wakeLock = null; };
+  // lettura del codice con la fotocamera (Chrome su Android)
+  let scanStop = null;
+  async function scanCard(form) {
+    if (!('BarcodeDetector' in window)) { toast('Questo telefono non sa leggere i codici: scrivi il numero'); return; }
+    const v = form.querySelector('video');
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); }
+    catch { toast('Fotocamera non disponibile'); return; }
+    const det = new BarcodeDetector();
+    let done = false;
+    scanStop = () => { done = true; stream.getTracks().forEach(t => t.stop()); v.classList.add('hidden'); scanStop = null; };
+    v.srcObject = stream; v.classList.remove('hidden'); await v.play().catch(() => {});
+    const loop = async () => {
+      if (done) return;
+      if (!document.body.contains(v)) return scanStop?.();
+      try {
+        const r = (await det.detect(v)).find(x => DETECT_FMT[x.format]);
+        if (r) {
+          form.elements.code.value = r.rawValue; form.elements.fmt.value = DETECT_FMT[r.format];
+          scanStop(); toast('Codice letto 👍'); return;
+        }
+      } catch {}
+      setTimeout(loop, 250);
+    };
+    loop();
+  }
+
+  // =====================================================================
   //  Rendering
   // =====================================================================
   let renderQueued = false;
@@ -824,6 +888,14 @@
         <button data-action="uncheck-all" class="underline ml-auto">togli spunte</button>
       </div>
     </div>`);
+
+    h += `<div>
+      <div class="text-xs font-bold uppercase tracking-wide text-muted mb-1.5 px-1">💳 Le tue carte</div>
+      <div class="flex gap-2 overflow-x-auto pb-1">${(S.cards || []).map(c => `
+        <button data-action="card-show" data-id="${esc(c.id)}" class="shrink-0 w-36 h-20 rounded-2xl text-white shadow-soft px-3 py-2 text-left flex flex-col justify-between" style="background:${esc(c.col || CARD_COLORS[0])}">
+          <i class="fa-solid fa-barcode opacity-70"></i><span class="font-bold truncate">${esc(c.n)}</span></button>`).join('')}
+        <button data-action="card-new" class="shrink-0 ${S.cards?.length ? 'w-20' : 'w-36'} h-20 rounded-2xl border-2 border-dashed border-sand2 text-muted text-xs font-bold"><i class="fa-solid fa-plus block text-lg mb-0.5"></i>${S.cards?.length ? 'Carta' : 'Aggiungi carta'}</button>
+      </div></div>`;
 
     if (!all.length) h += `<p class="text-center text-muted text-sm py-8"><i class="fa-solid fa-basket-shopping text-3xl text-sand2 block mb-2"></i>La lista è vuota.<br>Premi <b>Aggiungi prodotti</b>, oppure pianifica le cene in <b>Settimana</b>.</p>`;
 
@@ -1039,7 +1111,43 @@
   //  Finestre (bottom sheet)
   // =====================================================================
   function openModal(html) { catIsOpen = false; $('#modalBody').innerHTML = `<div class="w-10 h-1 rounded-full bg-sand2 mx-auto -mt-1 mb-3"></div>` + html; $('#modal').classList.remove('hidden'); document.body.style.overflow = 'hidden'; }
-  function closeModal() { $('#modal').classList.add('hidden'); document.body.style.overflow = ''; }
+  function openCard(id) {
+    const c = cardById(id); if (!c) return;
+    openModal(`
+      <div class="flex items-center gap-3 mb-3">
+        <span class="w-10 h-10 rounded-2xl grid place-items-center text-white" style="background:${esc(c.col || CARD_COLORS[0])}"><i class="fa-solid fa-credit-card"></i></span>
+        <div class="font-serif text-xl font-bold flex-1 min-w-0 truncate">${esc(c.n)}</div>
+        <button data-action="close-modal" class="w-9 h-9 rounded-full bg-sand"><i class="fa-solid fa-xmark"></i></button></div>
+      <div class="bg-white rounded-2xl border border-line p-3"><svg id="cardBarcode"></svg>
+        <p id="cardBarcodeMsg" class="hidden text-center text-sm text-muted py-6">Codice a barre non disponibile senza internet la prima volta: alla cassa detta il numero.</p></div>
+      <p class="text-center font-mono text-2xl font-bold tracking-widest mt-3 break-all select-all">${esc(c.code)}</p>
+      <p class="text-center text-[11px] text-muted mt-1">Alza la luminosità dello schermo se la cassa non legge il codice.</p>
+      <div class="flex gap-2 mt-4">
+        <button data-action="card-edit" data-id="${esc(c.id)}" class="flex-1 ${btnSoft}"><i class="fa-solid fa-pen mr-1"></i>Modifica</button>
+        <button data-action="card-del" data-id="${esc(c.id)}" class="px-3 py-2 rounded-full bg-rose-100 text-rose-800 text-sm font-semibold"><i class="fa-solid fa-trash mr-1"></i>Elimina</button></div>`);
+    keepAwake();
+    loadBarcode().then(() => drawBarcode($('#cardBarcode'), c))
+      .catch(() => { $('#cardBarcode')?.classList.add('hidden'); $('#cardBarcodeMsg')?.classList.remove('hidden'); });
+  }
+  function openCardEditor(id) {
+    const c = cardById(id) || { n: '', code: '', fmt: 'auto', col: CARD_COLORS[(S.cards || []).length % CARD_COLORS.length] };
+    openModal(`
+      <div class="font-serif text-lg font-bold mb-3">${id ? 'Modifica carta' : 'Nuova carta fedeltà'}</div>
+      <form data-form="card" data-id="${esc(id || '')}" class="space-y-3">
+        <label class="block text-xs font-bold text-muted">Negozio<input name="n" required value="${esc(c.n)}" placeholder="Esselunga, Migross, Leroy Merlin…" class="mt-1 w-full ${inputCls} text-ink"></label>
+        <label class="block text-xs font-bold text-muted">Numero della carta
+          <div class="mt-1 flex gap-2"><input name="code" required value="${esc(c.code)}" autocomplete="off" placeholder="il numero sotto il codice a barre" class="flex-1 min-w-0 font-mono ${inputCls} text-ink">
+          ${'BarcodeDetector' in window ? `<button type="button" data-action="card-scan" class="${btnSoft} shrink-0"><i class="fa-solid fa-camera mr-1"></i>Leggi</button>` : ''}</div></label>
+        <video class="hidden w-full rounded-2xl bg-ink aspect-video object-cover" playsinline muted></video>
+        <label class="block text-xs font-bold text-muted">Tipo di codice<select name="fmt" class="mt-1 w-full ${inputCls} text-ink">${Object.entries(CARD_FORMATS).map(([k, l]) => `<option value="${k}" ${(c.fmt || 'auto') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <div><div class="text-xs font-bold text-muted mb-1">Colore</div><div class="flex flex-wrap gap-2">${CARD_COLORS.map(col => `
+          <label class="cursor-pointer"><input type="radio" name="col" value="${col}" class="peer sr-only" ${col === c.col ? 'checked' : ''}>
+          <span class="block w-9 h-9 rounded-full ring-offset-2 peer-checked:ring-2 peer-checked:ring-ink" style="background:${col}"></span></label>`).join('')}</div></div>
+        <p class="text-[11px] text-muted">Se lasci "Automatico" va bene quasi sempre. Le carte sono condivise con i telefoni della famiglia.</p>
+        <button class="w-full ${btnPrimary}">Salva carta</button>
+      </form>`);
+  }
+  function closeModal() { scanStop?.(); releaseAwake(); $('#modal').classList.add('hidden'); document.body.style.overflow = ''; }
   const closeBtn = `<button type="button" data-action="close-modal" class="w-9 h-9 rounded-full bg-sand shrink-0"><i class="fa-solid fa-xmark"></i></button>`;
 
   function openChooser(d, slot) {
@@ -1207,6 +1315,14 @@
         save(); render(); break;
       }
       case 'del-item': removeFromList(el.dataset.id); render(); break;
+      case 'card-show': openCard(el.dataset.id); break;
+      case 'card-new': openCardEditor(null); break;
+      case 'card-edit': releaseAwake(); openCardEditor(el.dataset.id); break;
+      case 'card-scan': scanCard(el.closest('form')); break;
+      case 'card-del': {
+        const c = cardById(el.dataset.id); if (!c || !confirm(`Elimino la carta ${c.n}?`)) break;
+        S.cards = S.cards.filter(x => x.id !== c.id); save(); Sync.settings(); closeModal(); render(); break;
+      }
       case 'del-rec-item': {
         const k = el.dataset.key; shopState(weekStart).removed[k] = true;
         save(); Sync.shopRemoved(week, k, true); render(); toast('Tolto dalla lista'); break;
@@ -1295,6 +1411,13 @@
         setEntry(d, slot, e);
       }
       save(); Sync.days([d]); closeModal(); render();
+    } else if (kind === 'card') {
+      const id = f.dataset.id || uid();
+      const c = { id, n: (fd.get('n') || '').trim(), code: (fd.get('code') || '').replace(/\s+/g, ''), fmt: fd.get('fmt') || 'auto', col: fd.get('col') || CARD_COLORS[0] };
+      if (!c.n || !c.code) return;
+      const list = S.cards || []; const i = list.findIndex(x => x.id === id);
+      S.cards = i >= 0 ? list.map(x => x.id === id ? c : x) : list.concat(c);
+      save(); Sync.settings(); render(); openCard(id); toast('Carta salvata');
     } else if (kind === 'recipe') {
       const id = f.dataset.id || ('u-' + uid());
       const r = { id, n: fd.get('n').trim(), p: fd.get('p'), c: fd.get('c'), ing: parseIngredients(fd.get('ing') || ''), custom: true };

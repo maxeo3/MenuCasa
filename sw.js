@@ -1,5 +1,5 @@
 // Cambia la versione ogni volta che vuoi forzare la pulizia della cache.
-const CACHE = 'menucasa-v7';
+const CACHE = 'menucasa-v8';
 
 const APP_FILES = [
   './',
@@ -17,6 +17,7 @@ const APP_FILES = [
 const CDN_FILES = [
   'https://cdn.tailwindcss.com',
   'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css',
+  'https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js',
   'https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Nunito:wght@400;600;700;800&display=swap'
 ];
 
