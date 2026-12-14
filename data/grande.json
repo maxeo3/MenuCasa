@@ -1,6 +1,6 @@
 {
  "source": "https://www.angeli-custodi.com/cosa-si-mangia",
- "updated": "2026-11-25T16:50",
+ "updated": "2026-12-14T22:37",
  "weeks": {
   "2026-11-16": {
    "label": "Terza Settimana",
@@ -98,6 +98,132 @@
   "2026-12-07": {
    "label": "Quarta Settimana",
    "range": "dal 09/12 al 11/12",
+   "days": [
+    [
+     "Pasta all'ortolana",
+     "Filetto di halibut al forno",
+     "Finocchio"
+    ],
+    [
+     "Pasta al pomodoro e ricotta",
+     "Spinaci saltati",
+     "Carote"
+    ],
+    [
+     "Passato di fagioli con riso",
+     "Frittata",
+     "Lattuga"
+    ],
+    [
+     "Crema di carote e porri con pastina",
+     "Bocconcini di pollo",
+     "Patate lessate"
+    ],
+    [
+     "Pasta all'olio",
+     "Crocchette di merluzzo gratinate al forno",
+     "Coste al limone"
+    ]
+   ]
+  },
+  "2026-12-14": {
+   "label": "Terza Settimana",
+   "range": "dal 14/12 al 18/12",
+   "days": [
+    [
+     "Risotto con la zucca",
+     "Frittata al forno con verdure invernali",
+     "Carote"
+    ],
+    [
+     "Pastina in brodo vegetale",
+     "Scaloppine di tacchino al limone",
+     "Patate lesse e cappuccio"
+    ],
+    [
+     "Pasta all'olio",
+     "Caciotta",
+     "carote"
+    ],
+    [
+     "Riso alla parmigiana",
+     "Bocconcini di pollo",
+     "finocchio"
+    ],
+    [
+     "Pasta alla pizzaiola",
+     "Filetto di merluzzo al forno",
+     "Cappuccio"
+    ]
+   ]
+  },
+  "2026-12-21": {
+   "label": "Quarta Settimana",
+   "range": "dal 21/12 al 23/12",
+   "days": [
+    [
+     "Pasta con piselli",
+     "Prosciutto cotto",
+     "Finocchio"
+    ],
+    [
+     "Minestrone autunno/inverno",
+     "Frittata",
+     "Cappuccio"
+    ],
+    [
+     "Pasticcio",
+     "Focaccia",
+     "Carote",
+     "Pandoro",
+     "BUONA NATALE A TUTTI!!!!!!!"
+    ],
+    [
+     "Riso alla parmigiana",
+     "Cotoletta di pollo",
+     "Carote"
+    ],
+    [
+     "Pasta al pomodoro",
+     "Polpette di pesce",
+     "Carote e lattuga"
+    ]
+   ]
+  },
+  "2027-01-04": {
+   "label": "Prima Settimana",
+   "range": "dal 07/01 al 08/01",
+   "days": [
+    [
+     "Pasta olio e grana",
+     "Mozzarella",
+     "Carote al vapore"
+    ],
+    [
+     "Minestrone autunno/inverno",
+     "Cotoletta di pollo",
+     "Patate al forno e lattuga"
+    ],
+    [
+     "Pasta al pomodoro",
+     "Frittata al forno con verdure invernali",
+     "Finocchio al vapore"
+    ],
+    [
+     "Spezzatino di manzo con polenta",
+     "Piselli all'olio",
+     "Lattuga e carote"
+    ],
+    [
+     "Riso e latte",
+     "Polpette di pesce",
+     "Cappuccio"
+    ]
+   ]
+  },
+  "2027-01-11": {
+   "label": "Quarta Settimana",
+   "range": "dal 11/01 al 15/01",
    "days": [
     [
      "Pasta all'ortolana",
