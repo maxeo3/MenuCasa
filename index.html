@@ -136,7 +136,7 @@
   //  - "condiviso": piano, spesa, ricette, impostazioni di famiglia (sincronizzati)
   //  - "locale": scheda aperta, filtri, codice famiglia (solo su questo telefono)
   // =====================================================================
-  const SHARED_SETTINGS = ['people', 'piccolo', 'pastedGrande', 'customRecipes', 'flags', 'reparti', 'target', 'cards'];
+  const SHARED_SETTINGS = ['people', 'piccolo', 'pastedGrande', 'customRecipes', 'flags', 'reparti', 'target', 'cards', 'repOver'];
   const DEFAULT_STATE = () => ({
     people: 4,
     piccolo: { season: 'auto', anchorMonday: null, anchorWeek: null },
@@ -144,6 +144,7 @@
     customRecipes: [],
     flags: {},              // { idRicetta: 'fav' | 'ban' }
     reparti: MC_REPARTI.map(r => r[0]),
+    repOver: {},            // reparto scelto a mano per un prodotto: { 'scamorza': 'frigo' }
     cards: [],              // carte fedeltà: [{ id, n: nome, code, fmt, col }]
     target: {},             // { proteina: [min, max] } se diverso dal predefinito
     plan: {},               // { dataISO: { cena:{id|custom,locked}, pranzo:{...}, home:{grande,piccolo} } }
@@ -179,6 +180,8 @@
   const CAT = Object.entries(window.MC_CATALOG || {}).flatMap(([r, arr]) => arr.map(s => { const [t, e] = s.split('|'); return { t, e, r }; }));
   const CAT_BY = new Map(CAT.map(c => [c.t.toLowerCase(), c]));
   const catFind = t => CAT_BY.get(String(t).toLowerCase().trim()) || null;
+  // reparto scelto a mano (vale per la lista, le ricette e il catalogo)
+  const repOver = t => S.repOver?.[String(t).toLowerCase().trim()] || null;
   const histKey = t => String(t).toLowerCase().trim().replace(/[^a-z0-9àèéìòù]+/g, '_');
   // Icona di un prodotto: confronta le parole "radice" (senza singolare/plurale) con il catalogo.
   // 1) nome identico  2) il prodotto del catalogo più lungo con cui il nome comincia ("Pasta corta" -> Pasta)
@@ -590,7 +593,7 @@
         const w = PZ_G[name.toLowerCase()];
         if (u === 'pz' && w) { q = q * w; u = 'g'; }
         const key = `${name.toLowerCase()}|${u || ''}`;
-        const it = items.get(key) || { key, name, u: u || '', q: 0, rep: rep || guessReparto(name), uses: [] };
+        const it = items.get(key) || { key, name, u: u || '', q: 0, rep: repOver(name) || rep || guessReparto(name), uses: [] };
         it.q += (q || 0) * k; it.uses.push(`${GG[dowOf(parseIso(d))]} ${slot}`);
         items.set(key, it);
       });
@@ -607,7 +610,7 @@
   // tutto quello che va comprato: ingredienti delle cene della settimana + lista sempre aperta
   function shopAll(monday) {
     const listed = Object.entries(S.list).sort((a, b) => (a[1].ts || 0) - (b[1].ts || 0))
-      .map(([id, x]) => ({ key: `l:${id}`, name: x.t, rep: catFind(x.t)?.r || x.r || 'altro', q: 0, u: '', listId: id, note: x.note }));
+      .map(([id, x]) => ({ key: `l:${id}`, name: x.t, rep: repOver(x.t) || catFind(x.t)?.r || x.r || 'altro', q: 0, u: '', listId: id, note: x.note }));
     const removed = shopState(monday).removed;
     return [...shopItems(monday).filter(i => i.rep !== 'base' && !removed[i.key]), ...listed];
   }
@@ -620,7 +623,7 @@
     t = t.charAt(0).toUpperCase() + t.slice(1);
     const ex = inList(t); if (ex) return ex[0];
     const c = catFind(t); const h = S.hist[histKey(t)];
-    let rep = r || c?.r || h?.r || guessReparto(t); if (rep === 'base') rep = 'condimenti';
+    let rep = repOver(t) || r || c?.r || h?.r || guessReparto(t); if (rep === 'base') rep = 'condimenti';
     const id = uid(); const x = { t: c?.t || t, r: rep, ts: Date.now() }; if (note) x.note = note;
     S.list[id] = x; save(); Sync.list(() => ({ items: { [id]: x } }));
     return id;
@@ -914,6 +917,7 @@
                 ${i.note ? `<span class="text-xs font-bold text-accentdk ml-1">${esc(i.note)}</span>` : ''}
                 ${i.uses ? `<span class="block text-[10px] text-muted truncate">${i.uses.join(', ')}</span>` : ''}</span>
             </label>
+            <button data-action="rep-pick" data-name="${esc(i.name)}" data-r="${esc(i.rep)}" class="text-muted w-8 h-8 rounded-full hover:bg-sand shrink-0" title="Cambia reparto"><i class="fa-solid fa-tag text-xs"></i></button>
             ${i.listId ? `<button data-action="note" data-id="${esc(i.listId)}" class="text-muted w-8 h-8 rounded-full hover:bg-sand shrink-0" title="Quantità o nota (marca…)"><i class="fa-solid fa-pen text-xs"></i></button>
               <button data-action="del-item" data-id="${esc(i.listId)}" class="text-muted w-8 h-8 rounded-full hover:bg-sand shrink-0" title="Togli dalla lista"><i class="fa-solid fa-xmark"></i></button>`
               : `<button data-action="del-rec-item" data-key="${esc(i.key)}" class="text-muted w-8 h-8 rounded-full hover:bg-sand shrink-0" title="Togli dalla lista (ce l'ho già)"><i class="fa-solid fa-xmark"></i></button>`}
@@ -955,7 +959,7 @@
   function knownProducts() {
     const m = new Map(CAT.map(c => [c.t.toLowerCase(), c]));
     Object.values(S.hist).forEach(h => { if (!m.has(h.t.toLowerCase())) m.set(h.t.toLowerCase(), { t: h.t, e: emojiOf(h.t, h.r), r: h.r === 'dispensa' ? guessReparto(h.t).replace('base', 'condimenti') : h.r }); });
-    return [...m.values()];
+    return [...m.values()].map(c => { const o = repOver(c.t); return o && o !== c.r ? { ...c, r: o, e: c.e === repOf(c.r)[2] ? repOf(o)[2] : c.e } : c; });
   }
   function catalogBody() {
     const q = catQuery.trim().toLowerCase();
@@ -982,9 +986,9 @@
     }
     const hist = Object.values(S.hist);
     const soliti = [...hist].sort((a, b) => (b.n || 0) - (a.n || 0) || (a.o ?? 99) - (b.o ?? 99)).slice(0, 12);
-    if (soliti.length) h += `<div class="text-xs font-bold uppercase tracking-wide text-sagedk mb-1.5">⭐ I soliti</div>` + grid(soliti.map(x => catTile(x.t, emojiOf(x.t, x.r), catFind(x.t)?.r || x.r)).join('')) + '<div class="h-4"></div>';
+    if (soliti.length) h += `<div class="text-xs font-bold uppercase tracking-wide text-sagedk mb-1.5">⭐ I soliti</div>` + grid(soliti.map(x => catTile(x.t, emojiOf(x.t, repOver(x.t) || x.r), repOver(x.t) || catFind(x.t)?.r || x.r)).join('')) + '<div class="h-4"></div>';
     const recenti = hist.filter(x => x.last).sort((a, b) => b.last - a.last).slice(0, 8);
-    if (recenti.length) h += `<div class="text-xs font-bold uppercase tracking-wide text-muted mb-1.5">🕘 Comprati di recente</div>` + grid(recenti.map(x => catTile(x.t, emojiOf(x.t, x.r), catFind(x.t)?.r || x.r)).join('')) + '<div class="h-4"></div>';
+    if (recenti.length) h += `<div class="text-xs font-bold uppercase tracking-wide text-muted mb-1.5">🕘 Comprati di recente</div>` + grid(recenti.map(x => catTile(x.t, emojiOf(x.t, repOver(x.t) || x.r), repOver(x.t) || catFind(x.t)?.r || x.r)).join('')) + '<div class="h-4"></div>';
     const known = knownProducts();
     S.reparti.forEach(k => {
       const items = known.filter(c => c.r === k); if (!items.length) return;
@@ -1111,6 +1115,14 @@
   //  Finestre (bottom sheet)
   // =====================================================================
   function openModal(html) { catIsOpen = false; $('#modalBody').innerHTML = `<div class="w-10 h-1 rounded-full bg-sand2 mx-auto -mt-1 mb-3"></div>` + html; $('#modal').classList.remove('hidden'); document.body.style.overflow = 'hidden'; }
+  // scelta del reparto di un prodotto (es. Scamorza finita in "Altro")
+  function openRepPicker(t, cur) {
+    openModal(`<div class="font-serif text-xl font-bold mb-1">${emojiOf(t, cur)} ${esc(t)}</div>
+      <p class="text-xs text-muted mb-3">In che reparto va? La scelta resta anche le prossime volte e vale per tutti i telefoni della famiglia.</p>
+      <div class="grid grid-cols-2 gap-1.5">${S.reparti.map(k => { const r = repOf(k); return `
+        <button type="button" data-action="rep-set" data-name="${esc(t)}" data-r="${esc(k)}" class="flex items-center gap-2 rounded-2xl px-3 py-2.5 text-left text-sm font-semibold border ${k === cur ? 'bg-accent border-accent text-white' : 'bg-cream border-line hover:bg-sand'}"><span class="text-lg">${r[2]}</span><span class="leading-tight">${esc(r[1])}</span></button>`; }).join('')}</div>
+      <button type="button" data-action="close-modal" class="w-full mt-3 ${btnSoft}">Annulla</button>`);
+  }
   function openCard(id) {
     const c = cardById(id); if (!c) return;
     openModal(`
@@ -1333,6 +1345,18 @@
         const n = prompt(`Nota per "${x.t}" (quantità, marca…)`, x.note || ''); if (n === null) break;
         const v = n.trim(); if (v) x.note = v; else delete x.note;
         save(); Sync.list(del => ({ items: { [el.dataset.id]: { note: v || del() } } })); render(); break;
+      }
+      case 'rep-pick': openRepPicker(el.dataset.name, el.dataset.r); break;
+      case 'rep-set': {
+        const t = el.dataset.name, r = el.dataset.r, k = t.toLowerCase().trim();
+        S.repOver ||= {};
+        const def = catFind(t)?.r;
+        if (r === def) delete S.repOver[k]; else S.repOver[k] = r;
+        const ex = inList(t), hk = histKey(t), patch = {};
+        if (ex) { S.list[ex[0]].r = r; patch.items = { [ex[0]]: { r } }; }
+        if (S.hist[hk]) { S.hist[hk].r = r; patch.hist = { [hk]: S.hist[hk] }; }
+        if (ex || S.hist[hk]) Sync.list(() => patch);
+        emojiCache.clear(); save(); Sync.settings(); closeModal(); render(); toast(`${t} → ${repOf(r)[1]}`); break;
       }
       case 'finish-shop': {
         const n = Object.values(S.list).filter(x => x.c).length;
