@@ -1,5 +1,5 @@
 // Cambia la versione ogni volta che vuoi forzare la pulizia della cache.
-const CACHE = 'menucasa-v8';
+const CACHE = 'menucasa-v9';
 
 const APP_FILES = [
   './',
